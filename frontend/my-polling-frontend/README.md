@@ -48,3 +48,7 @@ Set `NEXT_PUBLIC_SURVEY_API_URL` in Vercel to the backend API base, including
 unset, the app uses its original API address. Configure
 `DJANGO_CORS_ALLOWED_ORIGINS` with the frontend origin when deploying to a
 different frontend domain.
+
+Set `NEXT_PUBLIC_SURVEY_SITE_URL` to the production frontend origin if copied
+survey links should use a preferred domain. Keep previous frontend origins in
+Django's CORS list for as long as those domains serve the app.

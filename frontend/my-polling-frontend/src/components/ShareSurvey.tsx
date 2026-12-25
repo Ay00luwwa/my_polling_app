@@ -3,12 +3,14 @@
 import { useState } from "react";
 import { surveyPath } from "../lib/surveys";
 
+const publicSite = process.env.NEXT_PUBLIC_SURVEY_SITE_URL?.trim();
+
 export default function ShareSurvey({ id }: { id: number }) {
   const [copied, setCopied] = useState(false);
   const [fallback, setFallback] = useState("");
 
   async function copyLink() {
-    const url = new URL(surveyPath(id), window.location.origin).href;
+    const url = new URL(surveyPath(id), publicSite || window.location.origin).href;
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);

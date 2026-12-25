@@ -95,9 +95,15 @@ button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
   font-weight: 600;
 }
 
-.site-nav a:hover, .site-nav a[aria-current="page"] {
+.site-nav a:hover {
   background: var(--fern);
   color: var(--forest);
+}
+
+.site-nav a[aria-current] {
+  background: var(--forest);
+  color: #fff;
+  font-weight: 700;
 }
 
 .main-layout { padding-block: clamp(2.1rem, 5.5vw, 4.2rem) 4.5rem; }

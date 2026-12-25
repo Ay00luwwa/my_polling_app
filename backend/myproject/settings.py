@@ -71,7 +71,8 @@ CORS_ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.environ.get(
         'DJANGO_CORS_ALLOWED_ORIGINS',
-        'http://localhost:3000,http://127.0.0.1:3000,https://my-polling-app-navy.vercel.app',
+        'http://localhost:3000,http://127.0.0.1:3000,'
+        'https://my-polling-app-navy.vercel.app,https://surveyor-polls.vercel.app',
     ).split(',')
     if origin.strip()
 ]
