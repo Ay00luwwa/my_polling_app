@@ -3,8 +3,13 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import SiteNav from '../components/SiteNav'
 
+const appName = 'Surveyor'
+
 export const metadata: Metadata = {
-  title: 'Survey Creator',
+  title: {
+    default: appName,
+    template: `%s | ${appName}`,
+  },
   description: 'Create a survey and browse published questions.',
 }
 
@@ -21,7 +26,7 @@ export default function RootLayout({
           <div className="site-width site-header-inner">
             <Link className="brand" href="/">
               <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
-              Survey Creator
+              {appName}
             </Link>
             <SiteNav />
           </div>

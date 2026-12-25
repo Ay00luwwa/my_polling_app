@@ -1,4 +1,4 @@
-# Survey Creator
+# Surveyor
 
 The Next.js frontend publishes surveys and lists published questions. The Django
 REST API in `../../backend` stores questions and their answer options.
