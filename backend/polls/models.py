@@ -15,3 +15,14 @@ class Choice(models.Model):
 
     def __str__(self):
         return self.choice_text
+
+
+class Ballot(models.Model):
+    question = models.ForeignKey(Question, on_delete=models.CASCADE)
+    choice = models.ForeignKey(Choice, on_delete=models.CASCADE)
+    voter_token = models.UUIDField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['question', 'voter_token'], name='one_ballot_per_survey_token'),
+        ]

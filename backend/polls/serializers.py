@@ -13,6 +13,11 @@ class ChoiceSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 
+class VoteSerializer(serializers.Serializer):
+    choice_id = serializers.IntegerField(min_value=1)
+    voter_token = serializers.UUIDField()
+
+
 class SurveyCreateSerializer(serializers.ModelSerializer):
     options = serializers.ListField(
         child=serializers.CharField(max_length=200, trim_whitespace=True),

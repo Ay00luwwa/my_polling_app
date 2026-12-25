@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { listSurveys, type Survey } from "../lib/surveys";
+import { listSurveys, surveyPath, type Survey } from "../lib/surveys";
 
 export default function QuestionList() {
   const [surveys, setSurveys] = useState<Survey[]>([]);
@@ -75,7 +75,7 @@ export default function QuestionList() {
         <ul className="survey-list">
           {matches.map((survey) => (
             <li key={survey.id} className="survey-row">
-              <h2>{survey.question_text}</h2>
+              <h2><Link className="survey-link" href={surveyPath(survey.id)}>{survey.question_text}</Link></h2>
               <time dateTime={survey.pub_date} className="meta">
                 {new Date(survey.pub_date).toLocaleDateString(undefined, { dateStyle: "medium" })}
               </time>

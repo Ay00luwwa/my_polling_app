@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { createSurvey, maxAnswerLength, maxOptions, minOptions } from "../lib/surveys";
+import { createSurvey, maxAnswerLength, maxOptions, minOptions, surveyPath, type Survey } from "../lib/surveys";
+import ShareSurvey from "./ShareSurvey";
 
 const emptyOptions = [
   { id: 0, text: "" },
@@ -14,7 +15,7 @@ export default function SurveyCreator() {
   const [options, setOptions] = useState(emptyOptions);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [created, setCreated] = useState(false);
+  const [created, setCreated] = useState<Survey | null>(null);
   const [previewAnswer, setPreviewAnswer] = useState<number | null>(null);
   const focusOption = useRef<number | null>(null);
   const nextId = useRef(minOptions);
@@ -45,7 +46,7 @@ export default function SurveyCreator() {
     if (submitting.current) return;
     const questionText = question.trim();
     const answerTexts = options.map((option) => option.text.trim());
-    setCreated(false);
+    setCreated(null);
     if (!questionText || answerTexts.some((answer) => !answer)) {
       setError("Enter a question and fill in each answer option.");
       return;
@@ -59,10 +60,10 @@ export default function SurveyCreator() {
     setSaving(true);
     setError("");
     try {
-      await createSurvey(questionText, answerTexts);
+      const survey = await createSurvey(questionText, answerTexts);
       setQuestion("");
       setOptions(emptyOptions);
-      setCreated(true);
+      setCreated(survey);
       setPreviewAnswer(null);
     } catch {
       setError("We couldn’t confirm that your survey was published. Your draft is still here. Check the survey list before trying again.");
@@ -85,7 +86,7 @@ export default function SurveyCreator() {
               placeholder="What would you like to ask?" rows={2} required value={question}
               onChange={(event) => {
                 setQuestion(event.target.value);
-                setCreated(false);
+                setCreated(null);
                 setError("");
               }} />
           </div>
@@ -119,9 +120,14 @@ export default function SurveyCreator() {
         </fieldset>
         {error && <p role="alert" className="notice notice-error">{error}</p>}
         {created && (
-          <p role="status" className="notice notice-success">
-            Survey published. <Link href="/questions" className="text-link">View surveys</Link>
-          </p>
+          <div className="notice notice-success publish-success">
+            <p role="status">Survey published.</p>
+            <div className="publish-links">
+              <Link href={surveyPath(created.id)} className="text-link">Open survey</Link>
+              <Link href="/questions" className="text-link">View surveys</Link>
+              <ShareSurvey id={created.id} />
+            </div>
+          </div>
         )}
         <div className="editor-footer">
           <button type="submit" disabled={saving} className="button button-primary">

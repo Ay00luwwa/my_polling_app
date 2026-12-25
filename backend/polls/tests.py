@@ -1,9 +1,10 @@
 from unittest.mock import patch
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
 
-from .models import Choice, Question
+from .models import Ballot, Choice, Question
 
 
 class SurveyCreationTests(APITestCase):
@@ -75,3 +76,52 @@ class SurveyCreationTests(APITestCase):
         self.assertTrue(Question.objects.filter(pk=question.pk).exists())
         choice.refresh_from_db()
         self.assertEqual(choice.votes, 0)
+
+
+class SurveyVotingTests(APITestCase):
+    def setUp(self):
+        self.question = Question.objects.create(question_text='Pick a day')
+        self.first = Choice.objects.create(question=self.question, choice_text='Tuesday', votes=3)
+        self.second = Choice.objects.create(question=self.question, choice_text='Wednesday')
+        self.token = str(uuid4())
+        self.url = f'/api/questions/{self.question.pk}/vote/'
+
+    def vote(self, choice, token=None):
+        return self.client.post(
+            self.url, {'choice_id': choice.pk, 'voter_token': token or self.token}, format='json'
+        )
+
+    def test_retains_historical_votes_and_returns_latest_results(self):
+        self.assertEqual(self.vote(self.first).status_code, 201)
+        self.assertEqual(self.vote(self.second, str(uuid4())).status_code, 201)
+
+        response = self.client.get(f'/api/questions/{self.question.pk}/results/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers['Cache-Control'], 'no-store')
+        self.assertEqual(
+            [(choice['id'], choice['votes']) for choice in response.data['choices']],
+            [(self.first.pk, 4), (self.second.pk, 1)],
+        )
+        self.assertNotIn('voter_token', response.data)
+
+    def test_repeated_vote_returns_original_choice_without_incrementing(self):
+        self.assertEqual(self.vote(self.first).status_code, 201)
+        response = self.vote(self.second)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['choice_id'], self.first.pk)
+        self.assertEqual(Ballot.objects.count(), 1)
+        self.first.refresh_from_db()
+        self.second.refresh_from_db()
+        self.assertEqual(self.first.votes, 4)
+        self.assertEqual(self.second.votes, 0)
+
+    def test_refuses_an_option_belonging_to_another_survey(self):
+        other = Question.objects.create(question_text='Pick another day')
+        unrelated = Choice.objects.create(question=other, choice_text='Friday')
+        self.assertEqual(self.vote(unrelated).status_code, 404)
+        self.assertFalse(Ballot.objects.exists())
+
+    def test_refuses_invalid_browser_token(self):
+        self.assertEqual(self.vote(self.first, 'invalid').status_code, 400)
+        self.assertFalse(Ballot.objects.exists())
