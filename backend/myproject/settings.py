@@ -16,7 +16,13 @@ SECRET_KEY = 'django-insecure-r213+$(j0c4jfg_9l28-pepew79w_&31kxo#zk7p2rea7)!$(g
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = False
 
-ALLOWED_HOSTS = ['surverpoll.pythonanywhere.com']
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get(
+        'DJANGO_ALLOWED_HOSTS', 'surverpoll.pythonanywhere.com,localhost,127.0.0.1'
+    ).split(',')
+    if host.strip()
+]
 
 
 # Application definition
@@ -49,6 +55,7 @@ ROOT_URLCONF = 'myproject.urls'
 
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
+    "http://127.0.0.1:3000",
     'https://my-polling-app-navy.vercel.app',
 ]
 

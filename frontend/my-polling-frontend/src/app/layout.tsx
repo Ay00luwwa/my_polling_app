@@ -1,12 +1,10 @@
 import './globals.css'
 import type { Metadata } from 'next'
-import { Inter } from 'next/font/google'
-
-const inter = Inter({ subsets: ['latin'] })
+import Link from 'next/link'
 
 export const metadata: Metadata = {
-  title: 'Survey Creator App',
-  description: 'Create and manage surveys easily',
+  title: 'Survey Creator',
+  description: 'Create a survey and browse published questions.',
 }
 
 export default function RootLayout({
@@ -16,20 +14,19 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body className={`${inter.className} min-h-screen bg-gray-100`}>
-        <header className="bg-white shadow-md">
-          <div className="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
-            <h1 className="text-3xl font-bold text-gray-900">Survey Creator</h1>
+      <body className="min-h-screen bg-slate-50 font-sans text-slate-900">
+        <header className="border-b border-slate-200 bg-white">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-8">
+            <Link className="text-lg font-bold tracking-tight" href="/">Survey Creator</Link>
+            <nav aria-label="Main navigation" className="flex gap-4 text-sm font-medium text-indigo-700">
+              <Link className="hover:underline" href="/">Create survey</Link>
+              <Link className="hover:underline" href="/questions">Browse surveys</Link>
+            </nav>
           </div>
         </header>
-        <main className="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
+        <main className="mx-auto max-w-2xl px-4 py-9 sm:px-8 sm:py-14">
           {children}
         </main>
-        <footer className="bg-white shadow-md mt-8">
-          <div className="max-w-7xl mx-auto py-4 px-4 sm:px-6 lg:px-8 text-center text-gray-500">
-            © 2023 Survey Creator App. All rights reserved.
-          </div>
-        </footer>
       </body>
     </html>
   )
