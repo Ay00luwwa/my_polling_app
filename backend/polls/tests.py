@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
 
 from .models import Choice, Question
@@ -51,10 +52,26 @@ class SurveyCreationTests(APITestCase):
         self.assertFalse(Question.objects.exists())
         self.assertFalse(Choice.objects.exists())
 
-    def test_existing_question_endpoint_still_accepts_legacy_requests(self):
+    def test_existing_question_endpoint_accepts_staff_requests(self):
+        self.client.force_authenticate(get_user_model().objects.create_user(
+            username='staff', is_staff=True
+        ))
         response = self.client.post(
             '/api/questions/', {'question_text': 'Existing client'}, format='json'
         )
 
         self.assertEqual(response.status_code, 201)
         self.assertTrue(Question.objects.filter(pk=response.data['id']).exists())
+
+    def test_anonymous_visitors_cannot_delete_surveys_or_change_votes(self):
+        question = Question.objects.create(question_text='Pick one')
+        choice = Choice.objects.create(question=question, choice_text='One')
+
+        response = self.client.delete(f'/api/questions/{question.pk}/')
+        self.assertEqual(response.status_code, 403)
+        response = self.client.patch(f'/api/choices/{choice.pk}/', {'votes': 1}, format='json')
+        self.assertEqual(response.status_code, 403)
+
+        self.assertTrue(Question.objects.filter(pk=question.pk).exists())
+        choice.refresh_from_db()
+        self.assertEqual(choice.votes, 0)

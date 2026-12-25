@@ -25,14 +25,26 @@ Open http://localhost:3000. The API tests run with
 
 ## Deploy
 
-Deploy the Django backend from this repository to a host with persistent storage.
-Keep the existing database when updating an installation. If the backend moves,
-set `DJANGO_ALLOWED_HOSTS` on the backend to its new hostname. The frontend publishes
+Deploy the same repository as a separate Django project on Vercel, with
+`backend` as its Root Directory. Connect Neon Postgres to the backend's
+Production environment to provide `DATABASE_URL`, and set `DJANGO_SECRET_KEY`
+as a sensitive Production environment variable.
+
+From a checkout linked to the Django project, install the Python dependencies
+and apply the database migrations before deploying:
+
+```sh
+python -m pip install -r backend/requirements.txt
+vercel env run -e production -- python backend/migrate_postgres.py
+```
+
+Keep the existing database when updating an installation. Add custom backend
+hostnames to `DJANGO_ALLOWED_HOSTS` if needed. The frontend publishes
 through `POST /api/questions/create-survey/` and reads `GET /api/questions/`.
 Verify that the configured Django app serves both routes.
 
 Set `NEXT_PUBLIC_SURVEY_API_URL` in Vercel to the backend API base, including
 `/api`, and redeploy the frontend so Next.js builds with that value. If it is
-unset, the app uses `https://surverpoll.pythonanywhere.com/api`. Add the frontend
-origin to Django's `CORS_ALLOWED_ORIGINS` when deploying to a different frontend
-domain.
+unset, the app uses its original API address. Configure
+`DJANGO_CORS_ALLOWED_ORIGINS` with the frontend origin when deploying to a
+different frontend domain.
