@@ -8,6 +8,8 @@ export default function QuestionList() {
   const [surveys, setSurveys] = useState<Survey[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
+  const [query, setQuery] = useState("");
+  const [oldestFirst, setOldestFirst] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -21,31 +23,66 @@ export default function QuestionList() {
     return () => { active = false; };
   }, [attempt]);
 
-  if (status === "loading") return <p role="status" className="text-slate-600">Loading surveys…</p>;
-  if (status === "error") return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6">
-      <p role="alert">Surveys are unavailable right now.</p>
-      <button type="button" className="mt-3 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50"
-        onClick={() => { setStatus("loading"); setAttempt(attempt + 1); }}>Try again</button>
-    </div>
-  );
-  if (surveys.length === 0) return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6">
-      <p className="text-slate-600">No surveys have been published yet.</p>
-      <Link href="/" className="mt-3 inline-block font-semibold text-indigo-700 underline">Create a survey</Link>
-    </div>
-  );
+  if (status === "loading") return <p role="status" className="list-message">Loading surveys…</p>;
+  if (status === "error") {
+    return (
+      <div className="list-message">
+        <p role="alert">Surveys are unavailable right now.</p>
+        <button type="button" className="button button-secondary"
+          onClick={() => { setStatus("loading"); setAttempt(attempt + 1); }}>Try again</button>
+      </div>
+    );
+  }
+  if (surveys.length === 0) {
+    return (
+      <div className="list-message">
+        <p>No surveys have been published yet.</p>
+        <Link href="/" className="button button-primary">Create a survey <span aria-hidden="true">↗</span></Link>
+      </div>
+    );
+  }
+
+  const search = query.trim().toLowerCase();
+  const matches = surveys.filter((survey) => survey.question_text.toLowerCase().includes(search));
+  if (oldestFirst) matches.sort((a, b) => Date.parse(a.pub_date) - Date.parse(b.pub_date));
 
   return (
-    <ul className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white">
-      {surveys.map((survey) => (
-        <li key={survey.id} className="p-5 sm:px-8">
-          <h2 className="break-words font-semibold">{survey.question_text}</h2>
-          <time dateTime={survey.pub_date} className="mt-1 block text-sm text-slate-600">
-            {new Date(survey.pub_date).toLocaleDateString(undefined, { dateStyle: "medium" })}
-          </time>
-        </li>
-      ))}
-    </ul>
+    <>
+      <div className="browse-controls">
+        <div className="search-control">
+          <label className="field-title" htmlFor="survey-search">Search surveys</label>
+          <input className="input" id="survey-search" type="search" placeholder="Find a question"
+            value={query} onChange={(event) => setQuery(event.target.value)} />
+        </div>
+        <div className="sort-control">
+          <label className="field-title" htmlFor="survey-sort">Sort by</label>
+          <select className="input" id="survey-sort" value={oldestFirst ? "oldest" : "newest"}
+            onChange={(event) => setOldestFirst(event.target.value === "oldest")}>
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+          </select>
+        </div>
+      </div>
+      <p className="meta result-count" role="status">
+        {search ? `${matches.length} of ${surveys.length} surveys` : `${surveys.length} ${surveys.length === 1 ? "survey" : "surveys"}`}
+      </p>
+      {matches.length === 0 ? (
+        <div className="list-message">
+          <p>No questions match your search.</p>
+          <button type="button" className="button button-secondary" onClick={() => setQuery("")}>Clear search</button>
+        </div>
+      ) : (
+        <ul className="survey-list">
+          {matches.map((survey) => (
+            <li key={survey.id} className="survey-row">
+              <h2>{survey.question_text}</h2>
+              <time dateTime={survey.pub_date} className="meta">
+                {new Date(survey.pub_date).toLocaleDateString(undefined, { dateStyle: "medium" })}
+              </time>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

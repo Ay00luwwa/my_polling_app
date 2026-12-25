@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createSurvey, maxAnswerLength, maxOptions, minOptions } from "../lib/surveys";
 
 const emptyOptions = [
@@ -9,22 +9,35 @@ const emptyOptions = [
   { id: 1, text: "" },
 ];
 
-const fieldClass = "mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-700 disabled:bg-slate-100";
-
 export default function SurveyCreator() {
   const [question, setQuestion] = useState("");
   const [options, setOptions] = useState(emptyOptions);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState(false);
-  const [focusId, setFocusId] = useState<number | null>(null);
+  const [previewAnswer, setPreviewAnswer] = useState<number | null>(null);
+  const focusOption = useRef<number | null>(null);
   const nextId = useRef(minOptions);
   const submitting = useRef(false);
 
+  useEffect(() => {
+    if (focusOption.current === null) return;
+    document.getElementById(`option-${focusOption.current}`)?.focus();
+    focusOption.current = null;
+  }, [options]);
+
   function addOption() {
     const id = nextId.current++;
+    focusOption.current = id;
     setOptions([...options, { id, text: "" }]);
-    setFocusId(id);
+  }
+
+  function removeOption(index: number) {
+    const { id } = options[index];
+    focusOption.current = (options[index + 1] ?? options[index - 1]).id;
+    setOptions(options.filter((option) => option.id !== id));
+    if (previewAnswer === id) setPreviewAnswer(null);
+    setError("");
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -50,7 +63,7 @@ export default function SurveyCreator() {
       setQuestion("");
       setOptions(emptyOptions);
       setCreated(true);
-      setFocusId(null);
+      setPreviewAnswer(null);
     } catch {
       setError("We couldn’t confirm that your survey was published. Your draft is still here. Check the survey list before trying again.");
     } finally {
@@ -60,53 +73,80 @@ export default function SurveyCreator() {
   }
 
   return (
-    <form className="space-y-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8" onSubmit={submit} aria-busy={saving}>
-      <fieldset className="min-w-0 space-y-6" disabled={saving}>
-        <div>
-          <label className="text-sm font-semibold" htmlFor="survey-question">Question</label>
-          <input className={fieldClass} id="survey-question" maxLength={maxAnswerLength}
-            placeholder="What would you like to ask?" required value={question}
-            onChange={(event) => { setQuestion(event.target.value); setCreated(false); }} />
-        </div>
-        <fieldset className="min-w-0 space-y-3" aria-describedby="answer-hint">
-          <legend className="text-sm font-semibold">Answer options</legend>
-          <p id="answer-hint" className="text-sm text-slate-600">Add {minOptions} to {maxOptions} distinct answers.</p>
-          {options.map((option, index) => (
-            <div key={option.id}>
-              <label className="text-sm text-slate-700" htmlFor={`option-${option.id}`}>Option {index + 1}</label>
-              <div className="flex items-baseline gap-2">
-                <input id={`option-${option.id}`} className={fieldClass} required
-                  ref={focusId === option.id ? (input) => { input?.focus(); } : undefined}
-                  onBlur={() => setFocusId(null)} maxLength={maxAnswerLength} value={option.text}
-                  onChange={(event) => setOptions(options.map((current) =>
-                    current.id === option.id ? { ...current, text: event.target.value } : current))} />
+    <div className="composer">
+      <form className="editor" onSubmit={submit} aria-busy={saving}>
+        <fieldset className="editor-fields" disabled={saving}>
+          <div>
+            <div className="field-heading">
+              <label className="field-title" htmlFor="survey-question">Question</label>
+              <span className="meta" aria-hidden="true">{question.length}/{maxAnswerLength}</span>
+            </div>
+            <textarea className="input question-input" id="survey-question" maxLength={maxAnswerLength}
+              placeholder="What would you like to ask?" rows={2} required value={question}
+              onChange={(event) => {
+                setQuestion(event.target.value);
+                setCreated(false);
+                setError("");
+              }} />
+          </div>
+          <fieldset className="option-fields" aria-describedby="answer-hint">
+            <legend className="field-title">Answer options</legend>
+            <p id="answer-hint" className="meta option-hint">Add {minOptions} to {maxOptions} distinct answers.</p>
+            {options.map((option, index) => (
+              <div className="option-row" key={option.id}>
+                <label className="option-label" htmlFor={`option-${option.id}`}>Option {index + 1}</label>
+                <input id={`option-${option.id}`} className="input" required
+                  maxLength={maxAnswerLength} value={option.text}
+                  onChange={(event) => {
+                    const text = event.target.value;
+                    setOptions(options.map((current) => current.id === option.id ? { ...current, text } : current));
+                    if (!text.trim() && previewAnswer === option.id) setPreviewAnswer(null);
+                    setError("");
+                  }} />
                 {options.length > minOptions && (
-                  <button type="button" className="shrink-0 rounded-lg px-2 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
-                    aria-label={`Remove option ${index + 1}`}
-                    onClick={() => {
-                      setFocusId(options[index + 1]?.id ?? options[index - 1].id);
-                      setOptions(options.filter((current) => current.id !== option.id));
-                    }}>Remove</button>
+                  <button type="button" className="remove-button" aria-label={`Remove option ${index + 1}`}
+                    onClick={() => removeOption(index)}>
+                    <span aria-hidden="true">×</span>
+                  </button>
                 )}
               </div>
-            </div>
-          ))}
-          <button type="button" onClick={addOption} disabled={options.length >= maxOptions}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">
-            Add option
-          </button>
+            ))}
+            <button type="button" className="button button-secondary add-option" onClick={addOption}
+              disabled={options.length >= maxOptions}>
+              <span aria-hidden="true">+</span> Add option
+            </button>
+          </fieldset>
         </fieldset>
-      </fieldset>
-      {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
-      {created && (
-        <p role="status" className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          Survey published. <Link href="/questions" className="font-semibold underline">View surveys</Link>
-        </p>
-      )}
-      <button type="submit" disabled={saving}
-        className="w-full rounded-lg bg-indigo-700 px-5 py-2.5 font-semibold text-white hover:bg-indigo-800 disabled:opacity-60 sm:w-auto">
-        {saving ? "Publishing…" : "Publish survey"}
-      </button>
-    </form>
+        {error && <p role="alert" className="notice notice-error">{error}</p>}
+        {created && (
+          <p role="status" className="notice notice-success">
+            Survey published. <Link href="/questions" className="text-link">View surveys</Link>
+          </p>
+        )}
+        <div className="editor-footer">
+          <button type="submit" disabled={saving} className="button button-primary">
+            {saving ? "Publishing…" : "Publish survey"} <span aria-hidden="true">↗</span>
+          </button>
+          <a className="mobile-preview-link text-link" href="#survey-preview">Preview <span aria-hidden="true">↓</span></a>
+        </div>
+      </form>
+      <aside className="preview" id="survey-preview" tabIndex={-1} aria-labelledby="preview-heading">
+        <h2 className="preview-heading" id="preview-heading">Live preview</h2>
+        <div className="preview-card">
+          <h3 className="preview-question">{question.trim() || "Your question goes here"}</h3>
+          <fieldset className="preview-answers">
+            <legend className="sr-only">Preview answers</legend>
+            {options.map((option, index) => (
+              <label className="preview-option" key={option.id}>
+                <input type="radio" name="preview-answer" checked={previewAnswer === option.id}
+                  disabled={!option.text.trim()} onChange={() => setPreviewAnswer(option.id)} />
+                <span>{option.text.trim() || `Answer ${index + 1}`}</span>
+              </label>
+            ))}
+          </fieldset>
+          <p className="meta preview-note">Pick an answer to try it out.</p>
+        </div>
+      </aside>
+    </div>
   );
 }
