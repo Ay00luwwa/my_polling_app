@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { draftKey, parseSavedDraft } from "../lib/drafts";
 import {
   createSurvey, maxAnswerLength, maxOptions, maxQuestions, minOptions, rateLimitMessage, surveyPath, type Survey,
 } from "../lib/surveys";
@@ -18,15 +19,66 @@ const firstQuestion: Question = {
   previewAnswer: null,
 };
 
+function serializeDraft(title: string, questions: Question[]) {
+  return JSON.stringify({
+    title,
+    questions: questions.map((question) => ({
+      question_text: question.text,
+      options: question.options.map((option) => option.text),
+    })),
+  });
+}
+
+const blankDraft = serializeDraft("", [firstQuestion]);
+
 export default function SurveyCreator() {
   const [title, setTitle] = useState("");
   const [questions, setQuestions] = useState([firstQuestion]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<Survey | null>(null);
+  const [draftReady, setDraftReady] = useState(false);
+  const [draftStatus, setDraftStatus] = useState<"saved" | "restored" | "unavailable" | null>(null);
+  const storedDraft = useRef<string | null>(null);
   const focusTarget = useRef<string | null>(null);
   const nextId = useRef(3);
   const submitting = useRef(false);
+
+  const restoreDraft = useCallback((raw: string | null) => {
+    storedDraft.current = raw;
+    const draft = parseSavedDraft(raw);
+    let id = 0;
+    const restored = draft?.questions.map((question) => ({
+      id: id++,
+      text: question.question_text,
+      options: question.options.map((text) => ({ id: id++, text })),
+      previewAnswer: null,
+    }));
+    nextId.current = restored ? id : 3;
+    setTitle(draft?.title ?? "");
+    setQuestions(restored ?? [firstQuestion]);
+    setDraftStatus(draft ? "restored" : null);
+  }, []);
+
+  useEffect(() => {
+    function syncDraft() {
+      try {
+        const raw = localStorage.getItem(draftKey);
+        if (raw !== storedDraft.current) restoreDraft(raw);
+      } catch {
+        setDraftStatus("unavailable");
+      }
+    }
+
+    function onStorage(event: StorageEvent) {
+      if (event.key === draftKey && !submitting.current) syncDraft();
+    }
+
+    syncDraft();
+    setDraftReady(true);
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [restoreDraft]);
 
   useEffect(() => {
     if (focusTarget.current === null) return;
@@ -34,34 +86,49 @@ export default function SurveyCreator() {
     focusTarget.current = null;
   }, [questions]);
 
-  function edited() {
+  function editDraft(nextTitle: string, nextQuestions: Question[]) {
+    setTitle(nextTitle);
+    setQuestions(nextQuestions);
     setCreated(null);
     setError("");
+    const raw = serializeDraft(nextTitle, nextQuestions);
+    try {
+      if (raw === blankDraft) {
+        localStorage.removeItem(draftKey);
+        storedDraft.current = null;
+        setDraftStatus(null);
+      } else {
+        localStorage.setItem(draftKey, raw);
+        storedDraft.current = raw;
+        setDraftStatus("saved");
+      }
+    } catch {
+      setDraftStatus("unavailable");
+    }
   }
 
-  function updateQuestion(id: number, changes: Partial<Question>) {
-    setQuestions(questions.map((question) => question.id === id ? { ...question, ...changes } : question));
+  function updateQuestion(id: number, changes: Partial<Question>, save = true) {
+    const nextQuestions = questions.map((question) => question.id === id ? { ...question, ...changes } : question);
+    if (save) editDraft(title, nextQuestions);
+    else setQuestions(nextQuestions);
   }
 
   function addQuestion() {
     const id = nextId.current++;
     const options = Array.from({ length: minOptions }, () => ({ id: nextId.current++, text: "" }));
     focusTarget.current = `question-${id}`;
-    setQuestions([...questions, { id, text: "", options, previewAnswer: null }]);
-    edited();
+    editDraft(title, [...questions, { id, text: "", options, previewAnswer: null }]);
   }
 
   function removeQuestion(index: number) {
     focusTarget.current = `question-${(questions[index + 1] ?? questions[index - 1]).id}`;
-    setQuestions(questions.filter((question) => question !== questions[index]));
-    edited();
+    editDraft(title, questions.filter((question) => question !== questions[index]));
   }
 
   function addOption(question: Question) {
     const id = nextId.current++;
     focusTarget.current = `option-${id}`;
     updateQuestion(question.id, { options: [...question.options, { id, text: "" }] });
-    edited();
   }
 
   function removeOption(question: Question, index: number) {
@@ -71,7 +138,6 @@ export default function SurveyCreator() {
       options: question.options.filter((option) => option.id !== id),
       previewAnswer: question.previewAnswer === id ? null : question.previewAnswer,
     });
-    edited();
   }
 
   function editOption(question: Question, id: number, text: string) {
@@ -79,12 +145,11 @@ export default function SurveyCreator() {
       options: question.options.map((option) => option.id === id ? { ...option, text } : option),
       previewAnswer: !text.trim() && question.previewAnswer === id ? null : question.previewAnswer,
     });
-    edited();
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current) return;
+    if (submitting.current || !draftReady) return;
     const drafts = questions.map((question) => ({
       question_text: question.text.trim(),
       options: question.options.map((option) => option.text.trim()),
@@ -103,12 +168,23 @@ export default function SurveyCreator() {
     }
 
     submitting.current = true;
+    const submittedDraft = storedDraft.current;
     setSaving(true);
     setError("");
     try {
       const survey = await createSurvey(title.trim(), drafts);
-      setTitle("");
-      setQuestions([firstQuestion]);
+      try {
+        const latest = localStorage.getItem(draftKey);
+        if (latest === submittedDraft) {
+          localStorage.removeItem(draftKey);
+          restoreDraft(null);
+        } else {
+          restoreDraft(latest);
+        }
+      } catch {
+        restoreDraft(null);
+        setDraftStatus("unavailable");
+      }
       setCreated(survey);
     } catch (error) {
       setError(rateLimitMessage(error, "Too many surveys were submitted from this network.") ??
@@ -122,14 +198,14 @@ export default function SurveyCreator() {
   return (
     <div className="composer">
       <form className="editor" onSubmit={submit} aria-busy={saving}>
-        <fieldset className="editor-fields" disabled={saving}>
+        <fieldset className="editor-fields" disabled={saving || !draftReady}>
           <div>
             <label className="field-title" htmlFor="survey-title">
               Survey title <span className="meta">(optional)</span>
             </label>
             <input className="input title-input" id="survey-title" maxLength={maxAnswerLength}
               aria-describedby="title-hint" value={title}
-              onChange={(event) => { setTitle(event.target.value); edited(); }} />
+              onChange={(event) => editDraft(event.target.value, questions)} />
             <p id="title-hint" className="meta option-hint">If left blank, your first question is the title.</p>
           </div>
           {questions.map((question, number) => (
@@ -150,7 +226,7 @@ export default function SurveyCreator() {
                 </div>
                 <textarea className="input question-input" id={`question-${question.id}`} maxLength={maxAnswerLength}
                   placeholder="What would you like to ask?" rows={2} required value={question.text}
-                  onChange={(event) => { updateQuestion(question.id, { text: event.target.value }); edited(); }} />
+                  onChange={(event) => updateQuestion(question.id, { text: event.target.value })} />
               </div>
               <fieldset className="option-fields" aria-describedby={`answer-hint-${question.id}`}>
                 <legend className="field-title">Answer options</legend>
@@ -189,6 +265,11 @@ export default function SurveyCreator() {
             )}
           </div>
         </fieldset>
+        <p className="meta draft-status" role="status">
+          {draftStatus === "saved" && "Draft saved in this browser."}
+          {draftStatus === "restored" && "Draft restored from this browser."}
+          {draftStatus === "unavailable" && "Draft saving is unavailable in this browser."}
+        </p>
         {error && <p role="alert" className="notice notice-error">{error}</p>}
         {created && (
           <div className="notice notice-success publish-success">
@@ -201,7 +282,7 @@ export default function SurveyCreator() {
           </div>
         )}
         <div className="editor-footer">
-          <button type="submit" disabled={saving} className="button button-primary">
+          <button type="submit" disabled={saving || !draftReady} className="button button-primary">
             {saving ? "Publishing…" : "Publish survey"} <span aria-hidden="true">↗</span>
           </button>
           <a className="mobile-preview-link text-link" href="#survey-preview">Preview <span aria-hidden="true">↓</span></a>
@@ -220,7 +301,7 @@ export default function SurveyCreator() {
                   <label className="preview-option" key={option.id}>
                     <input type="radio" name={`preview-answer-${question.id}`}
                       checked={question.previewAnswer === option.id} disabled={!option.text.trim()}
-                      onChange={() => updateQuestion(question.id, { previewAnswer: option.id })} />
+                      onChange={() => updateQuestion(question.id, { previewAnswer: option.id }, false)} />
                     <span>{option.text.trim() || `Answer ${index + 1}`}</span>
                   </label>
                 ))}

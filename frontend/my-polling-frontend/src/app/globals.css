@@ -217,6 +217,7 @@ button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
 .notice { margin-top: 1rem; padding: 0.65rem 0.8rem; border-radius: 6px; font-size: 0.9rem; }
 .notice-error { background: #f9e9e3; color: #792d24; }
 .notice-success { background: var(--fern); color: var(--forest); }
+.draft-status:not(:empty) { margin-top: 1rem; }
 .text-link { color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
 
 .preview {
