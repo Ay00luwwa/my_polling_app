@@ -1,7 +1,8 @@
 # Surveyor
 
-The Next.js frontend publishes surveys and lists published questions. The Django
-REST API in `../../backend` stores questions and their answer options.
+The Next.js frontend publishes surveys of up to 10 questions, collects votes and
+shows live results. The Django REST API in `../../backend` stores surveys, their
+questions and answer options.
 
 ## Run locally
 
@@ -37,6 +38,9 @@ and apply the database migrations before deploying:
 python -m pip install -r backend/requirements.txt
 vercel env run -e production -- python backend/migrate_postgres.py
 ```
+
+When a release changes both projects, migrate the database, deploy the backend,
+then deploy the frontend.
 
 Keep the existing database when updating an installation. Add custom backend
 hostnames to `DJANGO_ALLOWED_HOSTS` if needed. The frontend publishes

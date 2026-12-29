@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { listSurveys, surveyPath, type Survey } from "../lib/surveys";
+import { listSurveys, surveyPath, type SurveySummary } from "../lib/surveys";
 
 export default function QuestionList() {
-  const [surveys, setSurveys] = useState<Survey[]>([]);
+  const [surveys, setSurveys] = useState<SurveySummary[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
@@ -43,7 +43,7 @@ export default function QuestionList() {
   }
 
   const search = query.trim().toLowerCase();
-  const matches = surveys.filter((survey) => survey.question_text.toLowerCase().includes(search));
+  const matches = surveys.filter((survey) => survey.title.toLowerCase().includes(search));
   if (oldestFirst) matches.sort((a, b) => Date.parse(a.pub_date) - Date.parse(b.pub_date));
 
   return (
@@ -51,7 +51,7 @@ export default function QuestionList() {
       <div className="browse-controls">
         <div className="search-control">
           <label className="field-title" htmlFor="survey-search">Search surveys</label>
-          <input className="input" id="survey-search" type="search" placeholder="Find a question"
+          <input className="input" id="survey-search" type="search" placeholder="Find a survey"
             value={query} onChange={(event) => setQuery(event.target.value)} />
         </div>
         <div className="sort-control">
@@ -68,17 +68,21 @@ export default function QuestionList() {
       </p>
       {matches.length === 0 ? (
         <div className="list-message">
-          <p>No questions match your search.</p>
+          <p>No surveys match your search.</p>
           <button type="button" className="button button-secondary" onClick={() => setQuery("")}>Clear search</button>
         </div>
       ) : (
         <ul className="survey-list">
           {matches.map((survey) => (
             <li key={survey.id} className="survey-row">
-              <h2><Link className="survey-link" href={surveyPath(survey.id)}>{survey.question_text}</Link></h2>
-              <time dateTime={survey.pub_date} className="meta">
-                {new Date(survey.pub_date).toLocaleDateString(undefined, { dateStyle: "medium" })}
-              </time>
+              <h2><Link className="survey-link" href={surveyPath(survey.id)}>{survey.title}</Link></h2>
+              <p className="meta">
+                {survey.question_count} {survey.question_count === 1 ? "question" : "questions"}
+                {" · "}
+                <time dateTime={survey.pub_date}>
+                  {new Date(survey.pub_date).toLocaleDateString(undefined, { dateStyle: "medium" })}
+                </time>
+              </p>
             </li>
           ))}
         </ul>

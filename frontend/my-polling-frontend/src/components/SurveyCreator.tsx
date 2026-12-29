@@ -2,69 +2,114 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { createSurvey, maxAnswerLength, maxOptions, minOptions, surveyPath, type Survey } from "../lib/surveys";
+import {
+  createSurvey, maxAnswerLength, maxOptions, maxQuestions, minOptions, surveyPath, type Survey,
+} from "../lib/surveys";
 import ShareSurvey from "./ShareSurvey";
 
-const emptyOptions = [
-  { id: 0, text: "" },
-  { id: 1, text: "" },
-];
+type Option = { id: number; text: string };
+type Question = { id: number; text: string; options: Option[]; previewAnswer: number | null };
+
+// Ids are unique across questions and options, so they also serve as element ids.
+const firstQuestion: Question = {
+  id: 0,
+  text: "",
+  options: [{ id: 1, text: "" }, { id: 2, text: "" }],
+  previewAnswer: null,
+};
 
 export default function SurveyCreator() {
-  const [question, setQuestion] = useState("");
-  const [options, setOptions] = useState(emptyOptions);
+  const [title, setTitle] = useState("");
+  const [questions, setQuestions] = useState([firstQuestion]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [created, setCreated] = useState<Survey | null>(null);
-  const [previewAnswer, setPreviewAnswer] = useState<number | null>(null);
-  const focusOption = useRef<number | null>(null);
-  const nextId = useRef(minOptions);
+  const focusTarget = useRef<string | null>(null);
+  const nextId = useRef(3);
   const submitting = useRef(false);
 
   useEffect(() => {
-    if (focusOption.current === null) return;
-    document.getElementById(`option-${focusOption.current}`)?.focus();
-    focusOption.current = null;
-  }, [options]);
+    if (focusTarget.current === null) return;
+    document.getElementById(focusTarget.current)?.focus();
+    focusTarget.current = null;
+  }, [questions]);
 
-  function addOption() {
-    const id = nextId.current++;
-    focusOption.current = id;
-    setOptions([...options, { id, text: "" }]);
+  function edited() {
+    setCreated(null);
+    setError("");
   }
 
-  function removeOption(index: number) {
-    const { id } = options[index];
-    focusOption.current = (options[index + 1] ?? options[index - 1]).id;
-    setOptions(options.filter((option) => option.id !== id));
-    if (previewAnswer === id) setPreviewAnswer(null);
-    setError("");
+  function updateQuestion(id: number, changes: Partial<Question>) {
+    setQuestions(questions.map((question) => question.id === id ? { ...question, ...changes } : question));
+  }
+
+  function addQuestion() {
+    const id = nextId.current++;
+    const options = Array.from({ length: minOptions }, () => ({ id: nextId.current++, text: "" }));
+    focusTarget.current = `question-${id}`;
+    setQuestions([...questions, { id, text: "", options, previewAnswer: null }]);
+    edited();
+  }
+
+  function removeQuestion(index: number) {
+    focusTarget.current = `question-${(questions[index + 1] ?? questions[index - 1]).id}`;
+    setQuestions(questions.filter((question) => question !== questions[index]));
+    edited();
+  }
+
+  function addOption(question: Question) {
+    const id = nextId.current++;
+    focusTarget.current = `option-${id}`;
+    updateQuestion(question.id, { options: [...question.options, { id, text: "" }] });
+    edited();
+  }
+
+  function removeOption(question: Question, index: number) {
+    const { id } = question.options[index];
+    focusTarget.current = `option-${(question.options[index + 1] ?? question.options[index - 1]).id}`;
+    updateQuestion(question.id, {
+      options: question.options.filter((option) => option.id !== id),
+      previewAnswer: question.previewAnswer === id ? null : question.previewAnswer,
+    });
+    edited();
+  }
+
+  function editOption(question: Question, id: number, text: string) {
+    updateQuestion(question.id, {
+      options: question.options.map((option) => option.id === id ? { ...option, text } : option),
+      previewAnswer: !text.trim() && question.previewAnswer === id ? null : question.previewAnswer,
+    });
+    edited();
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current) return;
-    const questionText = question.trim();
-    const answerTexts = options.map((option) => option.text.trim());
+    const drafts = questions.map((question) => ({
+      question_text: question.text.trim(),
+      options: question.options.map((option) => option.text.trim()),
+    }));
     setCreated(null);
-    if (!questionText || answerTexts.some((answer) => !answer)) {
-      setError("Enter a question and fill in each answer option.");
-      return;
-    }
-    if (new Set(answerTexts.map((answer) => answer.toLowerCase())).size !== answerTexts.length) {
-      setError("Use a different answer for each option.");
-      return;
+    for (const [index, { question_text, options }] of drafts.entries()) {
+      const prefix = drafts.length > 1 ? `Question ${index + 1}: ` : "";
+      if (!question_text || options.some((answer) => !answer)) {
+        setError(`${prefix}Enter a question and fill in each answer option.`);
+        return;
+      }
+      if (new Set(options.map((answer) => answer.toLowerCase())).size !== options.length) {
+        setError(`${prefix}Use a different answer for each option.`);
+        return;
+      }
     }
 
     submitting.current = true;
     setSaving(true);
     setError("");
     try {
-      const survey = await createSurvey(questionText, answerTexts);
-      setQuestion("");
-      setOptions(emptyOptions);
+      const survey = await createSurvey(title.trim(), drafts);
+      setTitle("");
+      setQuestions([firstQuestion]);
       setCreated(survey);
-      setPreviewAnswer(null);
     } catch {
       setError("We couldn’t confirm that your survey was published. Your draft is still here. Check the survey list before trying again.");
     } finally {
@@ -78,45 +123,70 @@ export default function SurveyCreator() {
       <form className="editor" onSubmit={submit} aria-busy={saving}>
         <fieldset className="editor-fields" disabled={saving}>
           <div>
-            <div className="field-heading">
-              <label className="field-title" htmlFor="survey-question">Question</label>
-              <span className="meta" aria-hidden="true">{question.length}/{maxAnswerLength}</span>
-            </div>
-            <textarea className="input question-input" id="survey-question" maxLength={maxAnswerLength}
-              placeholder="What would you like to ask?" rows={2} required value={question}
-              onChange={(event) => {
-                setQuestion(event.target.value);
-                setCreated(null);
-                setError("");
-              }} />
+            <label className="field-title" htmlFor="survey-title">
+              Survey title <span className="meta">(optional)</span>
+            </label>
+            <input className="input title-input" id="survey-title" maxLength={maxAnswerLength}
+              aria-describedby="title-hint" value={title}
+              onChange={(event) => { setTitle(event.target.value); edited(); }} />
+            <p id="title-hint" className="meta option-hint">If left blank, your first question is the title.</p>
           </div>
-          <fieldset className="option-fields" aria-describedby="answer-hint">
-            <legend className="field-title">Answer options</legend>
-            <p id="answer-hint" className="meta option-hint">Add {minOptions} to {maxOptions} distinct answers.</p>
-            {options.map((option, index) => (
-              <div className="option-row" key={option.id}>
-                <label className="option-label" htmlFor={`option-${option.id}`}>Option {index + 1}</label>
-                <input id={`option-${option.id}`} className="input" required
-                  maxLength={maxAnswerLength} value={option.text}
-                  onChange={(event) => {
-                    const text = event.target.value;
-                    setOptions(options.map((current) => current.id === option.id ? { ...current, text } : current));
-                    if (!text.trim() && previewAnswer === option.id) setPreviewAnswer(null);
-                    setError("");
-                  }} />
-                {options.length > minOptions && (
-                  <button type="button" className="remove-button" aria-label={`Remove option ${index + 1}`}
-                    onClick={() => removeOption(index)}>
+          {questions.map((question, number) => (
+            <section className="question-card" key={question.id} aria-labelledby={`heading-${question.id}`}>
+              <div className="question-heading">
+                <h2 id={`heading-${question.id}`}>Question {number + 1}</h2>
+                {questions.length > 1 && (
+                  <button type="button" className="remove-button" aria-label={`Remove question ${number + 1}`}
+                    onClick={() => removeQuestion(number)}>
                     <span aria-hidden="true">×</span>
                   </button>
                 )}
               </div>
-            ))}
-            <button type="button" className="button button-secondary add-option" onClick={addOption}
-              disabled={options.length >= maxOptions}>
-              <span aria-hidden="true">+</span> Add option
+              <div>
+                <div className="field-heading">
+                  <label className="field-title" htmlFor={`question-${question.id}`}>Question text</label>
+                  <span className="meta" aria-hidden="true">{question.text.length}/{maxAnswerLength}</span>
+                </div>
+                <textarea className="input question-input" id={`question-${question.id}`} maxLength={maxAnswerLength}
+                  placeholder="What would you like to ask?" rows={2} required value={question.text}
+                  onChange={(event) => { updateQuestion(question.id, { text: event.target.value }); edited(); }} />
+              </div>
+              <fieldset className="option-fields" aria-describedby={`answer-hint-${question.id}`}>
+                <legend className="field-title">Answer options</legend>
+                <p id={`answer-hint-${question.id}`} className="meta option-hint">
+                  Add {minOptions} to {maxOptions} distinct answers.
+                </p>
+                {question.options.map((option, index) => (
+                  <div className="option-row" key={option.id}>
+                    <label className="option-label" htmlFor={`option-${option.id}`}>Option {index + 1}</label>
+                    <input id={`option-${option.id}`} className="input" required
+                      maxLength={maxAnswerLength} value={option.text}
+                      onChange={(event) => editOption(question, option.id, event.target.value)} />
+                    {question.options.length > minOptions && (
+                      <button type="button" className="remove-button"
+                        aria-label={`Remove option ${index + 1} from question ${number + 1}`}
+                        onClick={() => removeOption(question, index)}>
+                        <span aria-hidden="true">×</span>
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <button type="button" className="button button-secondary add-option"
+                  onClick={() => addOption(question)} disabled={question.options.length >= maxOptions}>
+                  <span aria-hidden="true">+</span> Add option
+                </button>
+              </fieldset>
+            </section>
+          ))}
+          <div className="question-card">
+            <button type="button" className="button button-secondary" onClick={addQuestion}
+              disabled={questions.length >= maxQuestions}>
+              <span aria-hidden="true">+</span> Add question
             </button>
-          </fieldset>
+            {questions.length >= maxQuestions && (
+              <p className="meta">A survey can have up to {maxQuestions} questions.</p>
+            )}
+          </div>
         </fieldset>
         {error && <p role="alert" className="notice notice-error">{error}</p>}
         {created && (
@@ -139,17 +209,23 @@ export default function SurveyCreator() {
       <aside className="preview" id="survey-preview" tabIndex={-1} aria-labelledby="preview-heading">
         <h2 className="preview-heading" id="preview-heading">Live preview</h2>
         <div className="preview-card">
-          <h3 className="preview-question">{question.trim() || "Your question goes here"}</h3>
-          <fieldset className="preview-answers">
-            <legend className="sr-only">Preview answers</legend>
-            {options.map((option, index) => (
-              <label className="preview-option" key={option.id}>
-                <input type="radio" name="preview-answer" checked={previewAnswer === option.id}
-                  disabled={!option.text.trim()} onChange={() => setPreviewAnswer(option.id)} />
-                <span>{option.text.trim() || `Answer ${index + 1}`}</span>
-              </label>
-            ))}
-          </fieldset>
+          {title.trim() && <p className="preview-title">{title.trim()}</p>}
+          {questions.map((question, number) => (
+            <div className="question-block" key={question.id}>
+              <h3 className="preview-question">{question.text.trim() || "Your question goes here"}</h3>
+              <fieldset className="preview-answers">
+                <legend className="sr-only">Preview answers for question {number + 1}</legend>
+                {question.options.map((option, index) => (
+                  <label className="preview-option" key={option.id}>
+                    <input type="radio" name={`preview-answer-${question.id}`}
+                      checked={question.previewAnswer === option.id} disabled={!option.text.trim()}
+                      onChange={() => updateQuestion(question.id, { previewAnswer: option.id })} />
+                    <span>{option.text.trim() || `Answer ${index + 1}`}</span>
+                  </label>
+                ))}
+              </fieldset>
+            </div>
+          ))}
           <p className="meta preview-note">Pick an answer to try it out.</p>
         </div>
       </aside>
