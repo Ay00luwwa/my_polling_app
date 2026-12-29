@@ -25,9 +25,20 @@ export type QuestionResults = {
 export type SurveyResults = Survey & { questions: QuestionResults[] };
 
 export class SurveyApiError extends Error {
-  constructor(public readonly status: number) {
+  constructor(public readonly status: number, public readonly retryAfter = 0) {
     super(`Survey API returned ${status}`);
   }
+}
+
+export function rateLimitMessage(error: unknown, action: string) {
+  if (!(error instanceof SurveyApiError) || error.status !== 429) return null;
+  const seconds = error.retryAfter;
+  if (!Number.isFinite(seconds) || seconds <= 0) return `${action} Try again shortly.`;
+  const minutes = Math.ceil(seconds / 60);
+  const wait = seconds < 60
+    ? `${seconds} ${seconds === 1 ? "second" : "seconds"}`
+    : `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  return `${action} Try again in ${wait}.`;
 }
 
 export function surveyPath(id: number | string) {
@@ -41,7 +52,7 @@ async function request(path: string, init?: RequestInit) {
     cache: "no-store",
     signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
   });
-  if (!response.ok) throw new SurveyApiError(response.status);
+  if (!response.ok) throw new SurveyApiError(response.status, Number(response.headers.get("Retry-After")));
   return response;
 }
 

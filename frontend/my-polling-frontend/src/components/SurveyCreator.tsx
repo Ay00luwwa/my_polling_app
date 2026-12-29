@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  createSurvey, maxAnswerLength, maxOptions, maxQuestions, minOptions, surveyPath, type Survey,
+  createSurvey, maxAnswerLength, maxOptions, maxQuestions, minOptions, rateLimitMessage, surveyPath, type Survey,
 } from "../lib/surveys";
 import ShareSurvey from "./ShareSurvey";
 
@@ -110,8 +110,9 @@ export default function SurveyCreator() {
       setTitle("");
       setQuestions([firstQuestion]);
       setCreated(survey);
-    } catch {
-      setError("We couldn’t confirm that your survey was published. Your draft is still here. Check the survey list before trying again.");
+    } catch (error) {
+      setError(rateLimitMessage(error, "Too many surveys were submitted from this network.") ??
+        "We couldn’t confirm that your survey was published. Your draft is still here. Check the survey list before trying again.");
     } finally {
       submitting.current = false;
       setSaving(false);

@@ -35,3 +35,15 @@ class Ballot(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['question', 'voter_token'], name='one_ballot_per_survey_token'),
         ]
+
+
+class RateLimitBucket(models.Model):
+    scope = models.CharField(max_length=16)
+    client_key = models.CharField(max_length=64)
+    hits = models.PositiveIntegerField(default=0)
+    expires_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['scope', 'client_key'], name='unique_rate_limit_bucket'),
+        ]

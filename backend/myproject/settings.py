@@ -7,6 +7,7 @@ from django.core.exceptions import ImproperlyConfigured
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 VERCEL_PRODUCTION = os.environ.get('VERCEL_ENV') == 'production'
+TRUST_VERCEL_CLIENT_IP = os.environ.get('VERCEL') == '1'
 
 
 
@@ -78,6 +79,7 @@ CORS_ALLOWED_ORIGINS = [
 ]
 
 CORS_URLS_REGEX = r'^/api/'
+CORS_EXPOSE_HEADERS = ['Retry-After']
 
 
 TEMPLATES = [

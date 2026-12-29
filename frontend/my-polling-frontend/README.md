@@ -56,3 +56,11 @@ different frontend domain.
 Set `NEXT_PUBLIC_SURVEY_SITE_URL` to the production frontend origin if copied
 survey links should use a preferred domain. Keep previous frontend origins in
 Django's CORS list for as long as those domains serve the app.
+
+## Public submission limits
+
+Survey creation allows six requests per client network in ten minutes. Voting
+allows 60 requests per client network in one minute. The legacy and current API
+routes share their respective limits. The API returns HTTP 429 with a
+`Retry-After` header when a limit is reached. Reading surveys and results is
+unrestricted by these counters, and voting remains open to guests.

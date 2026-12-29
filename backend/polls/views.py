@@ -17,6 +17,7 @@ from .serializers import (
     SurveyVoteSerializer,
     VoteSerializer,
 )
+from .throttles import SurveyCreationThrottle, SurveyVoteThrottle
 
 
 class PublicReadStaffWrite(IsAdminUser):
@@ -50,6 +51,11 @@ class SurveyViewSet(
             return [AllowAny()]
         return super().get_permissions()
 
+    def get_throttles(self):
+        if self.action == 'create':
+            return [SurveyCreationThrottle()]
+        return super().get_throttles()
+
     def get_serializer_class(self):
         return {
             'create': SurveyCreateSerializer,
@@ -69,7 +75,7 @@ class SurveyViewSet(
         response['Cache-Control'] = 'no-store'
         return response
 
-    @action(detail=True, methods=['post'], permission_classes=[AllowAny])
+    @action(detail=True, methods=['post'], permission_classes=[AllowAny], throttle_classes=[SurveyVoteThrottle])
     def vote(self, request, pk=None):
         survey = self.get_object()
         serializer = self.get_serializer(data=request.data)
@@ -112,6 +118,7 @@ class QuestionViewSet(viewsets.ModelViewSet):
         url_path='create-survey',
         serializer_class=QuestionWithOptionsSerializer,
         permission_classes=[AllowAny],
+        throttle_classes=[SurveyCreationThrottle],
     )
     def create_survey(self, request):
         serializer = self.get_serializer(data=request.data)
@@ -126,7 +133,13 @@ class QuestionViewSet(viewsets.ModelViewSet):
         survey['choices'] = ChoiceSerializer(question.choice_set.order_by('pk'), many=True).data
         return Response(survey, headers={'Cache-Control': 'no-store'})
 
-    @action(detail=True, methods=['post'], serializer_class=VoteSerializer, permission_classes=[AllowAny])
+    @action(
+        detail=True,
+        methods=['post'],
+        serializer_class=VoteSerializer,
+        permission_classes=[AllowAny],
+        throttle_classes=[SurveyVoteThrottle],
+    )
     def vote(self, request, pk=None):
         question = self.get_object()
         serializer = self.get_serializer(data=request.data)

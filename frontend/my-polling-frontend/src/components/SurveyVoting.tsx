@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { getSurveyResults, sendVote, SurveyApiError, type SurveyResults } from "../lib/surveys";
+import { getSurveyResults, rateLimitMessage, sendVote, SurveyApiError, type SurveyResults } from "../lib/surveys";
 import ShareSurvey from "./ShareSurvey";
 
 const refreshMs = 5000;
@@ -134,8 +134,9 @@ export default function SurveyVoting({ id }: { id: string }) {
       saveBallot(ballotKey, confirmed);
       setVotedFor(result.choice_ids);
       setRefresh((value) => value + 1);
-    } catch {
-      setVoteError("Your vote couldn’t be confirmed. Try again.");
+    } catch (error) {
+      setVoteError(rateLimitMessage(error, "Too many votes were submitted from this network.") ??
+        "Your vote couldn’t be confirmed. Try again.");
     } finally {
       submitting.current = false;
       setSending(false);

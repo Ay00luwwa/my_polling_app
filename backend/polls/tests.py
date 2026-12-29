@@ -4,10 +4,12 @@ from uuid import uuid4
 from django.contrib.auth import get_user_model
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
-from django.test import TransactionTestCase
+from django.test import TransactionTestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from .models import Ballot, Choice, Question, Survey
+from .models import Ballot, Choice, Question, RateLimitBucket, Survey
+from .throttles import SurveyCreationThrottle, SurveyVoteThrottle
 
 
 def add_question(text, survey=None):
@@ -218,6 +220,68 @@ class MultiQuestionSurveyTests(APITestCase):
         self.client.force_authenticate(get_user_model().objects.create_user(username='staff', is_staff=True))
         self.assertEqual(self.client.delete(url).status_code, 204)
         self.assertFalse(Question.objects.exists())
+
+
+@override_settings(TRUST_VERCEL_CLIENT_IP=False)
+class PublicSubmissionLimitTests(APITestCase):
+    creation = {'title': 'Planning', 'questions': [{'question_text': 'Pick one', 'options': ['Yes', 'No']}]}
+    legacy_creation = {'question_text': 'Pick one', 'options': ['Yes', 'No']}
+
+    @patch.object(SurveyCreationThrottle, 'limit', 2)
+    def test_creation_routes_share_the_budget_and_an_expired_window_resets(self):
+        self.assertEqual(self.client.post('/api/surveys/', self.creation, format='json').status_code, 201)
+        self.assertEqual(
+            self.client.post('/api/questions/create-survey/', self.legacy_creation, format='json').status_code, 201
+        )
+        response = self.client.post('/api/surveys/', self.creation, format='json', HTTP_ORIGIN='http://localhost:3000')
+
+        self.assertEqual(response.status_code, 429)
+        self.assertGreater(int(response.headers['Retry-After']), 0)
+        self.assertIn('retry-after', response.headers['Access-Control-Expose-Headers'].lower())
+        self.assertEqual(Survey.objects.count(), 2)
+        self.assertEqual(self.client.get('/api/surveys/').status_code, 200)
+
+        RateLimitBucket.objects.update(expires_at=timezone.now())
+        self.assertEqual(self.client.post('/api/surveys/', self.creation, format='json').status_code, 201)
+
+    @patch.object(SurveyVoteThrottle, 'limit', 2)
+    def test_guest_voting_shares_the_budget_across_survey_and_question_routes(self):
+        question = add_question('Pick one')
+        choice = Choice.objects.create(question=question, choice_text='Yes')
+        survey_vote = f'/api/surveys/{question.survey_id}/vote/'
+        legacy_vote = f'/api/questions/{question.pk}/vote/'
+        self.assertEqual(self.client.post(
+            survey_vote, {'choice_ids': [choice.pk], 'voter_token': str(uuid4())}, format='json'
+        ).status_code, 201)
+        self.assertEqual(self.client.post(
+            legacy_vote, {'choice_id': choice.pk, 'voter_token': str(uuid4())}, format='json'
+        ).status_code, 201)
+        response = self.client.post(
+            survey_vote, {'choice_ids': [choice.pk], 'voter_token': str(uuid4())}, format='json'
+        )
+
+        self.assertEqual(response.status_code, 429)
+        self.assertGreater(int(response.headers['Retry-After']), 0)
+        choice.refresh_from_db()
+        self.assertEqual(choice.votes, 2)
+        self.assertEqual(self.client.get(f'/api/surveys/{question.survey_id}/').status_code, 200)
+        self.assertEqual(self.client.post('/api/surveys/', self.creation, format='json').status_code, 201)
+
+    @patch.object(SurveyCreationThrottle, 'limit', 1)
+    def test_forwarded_client_headers_are_used_only_when_vercel_is_trusted(self):
+        def post(client, other):
+            return self.client.post(
+                '/api/surveys/', self.creation, format='json',
+                HTTP_X_VERCEL_FORWARDED_FOR=client, HTTP_X_FORWARDED_FOR=other,
+            )
+
+        self.assertEqual(post('192.0.2.1', '192.0.2.2').status_code, 201)
+        self.assertEqual(post('192.0.2.3', '192.0.2.4').status_code, 429)
+
+        with override_settings(TRUST_VERCEL_CLIENT_IP=True):
+            self.assertEqual(post('2001:db8:1::1', '192.0.2.5').status_code, 201)
+            self.assertEqual(post('2001:db8:1::2', '192.0.2.6').status_code, 429)
+            self.assertEqual(post('2001:db8:2::1', '192.0.2.5').status_code, 201)
 
 
 class SurveyMigrationTests(TransactionTestCase):
