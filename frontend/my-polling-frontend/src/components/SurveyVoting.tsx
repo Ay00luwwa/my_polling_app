@@ -6,12 +6,17 @@ import { getSurveyResults, sendVote, SurveyApiError, type SurveyResults } from "
 import ShareSurvey from "./ShareSurvey";
 
 const refreshMs = 5000;
-type Ballot = { token: string; choiceId?: number };
+type Ballot = { token: string; choiceIds?: number[] };
 
 function readBallot(key: string): Ballot | null {
   try {
-    const ballot: Ballot | null = JSON.parse(localStorage.getItem(key) || "null");
-    return typeof ballot?.token === "string" ? ballot : null;
+    // Ballots saved before surveys had several questions hold a single choiceId.
+    const saved: (Ballot & { choiceId?: number }) | null = JSON.parse(localStorage.getItem(key) || "null");
+    if (typeof saved?.token !== "string") return null;
+    return {
+      token: saved.token,
+      choiceIds: saved.choiceIds ?? (saved.choiceId === undefined ? undefined : [saved.choiceId]),
+    };
   } catch {
     return null;
   }
@@ -29,8 +34,8 @@ export default function SurveyVoting({ id }: { id: string }) {
   const [survey, setSurvey] = useState<SurveyResults | null>(null);
   const [problem, setProblem] = useState<"offline" | "missing" | null>(null);
   const [refresh, setRefresh] = useState(0);
-  const [selected, setSelected] = useState<number | null>(null);
-  const [votedFor, setVotedFor] = useState<number | null>(null);
+  const [selected, setSelected] = useState<Record<number, number>>({});
+  const [votedFor, setVotedFor] = useState<number[] | null>(null);
   const [sending, setSending] = useState(false);
   const [voteError, setVoteError] = useState("");
   const ballot = useRef<Ballot | null>(null);
@@ -42,7 +47,7 @@ export default function SurveyVoting({ id }: { id: string }) {
       const saved = readBallot(ballotKey);
       if (saved) {
         ballot.current = saved;
-        setVotedFor(saved.choiceId ?? null);
+        setVotedFor(saved.choiceIds ?? null);
       }
     }
     function onStorage(event: StorageEvent) {
@@ -100,13 +105,19 @@ export default function SurveyVoting({ id }: { id: string }) {
     };
   }, [id, refresh]);
 
+  const questions = survey?.questions ?? [];
+  const answerable = questions.filter((question) => question.choices.length > 0);
+  const answers = answerable.flatMap((question) =>
+    question.choices.filter((choice) => choice.id === selected[question.id]).map((choice) => choice.id));
+  const canVote = answerable.length > 0 && answers.length === answerable.length;
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (selected === null || submitting.current || votedFor !== null) return;
+    if (!canVote || submitting.current || votedFor !== null) return;
 
     const current = readBallot(ballotKey) ?? ballot.current;
-    if (current?.choiceId !== undefined) {
-      setVotedFor(current.choiceId);
+    if (current?.choiceIds !== undefined) {
+      setVotedFor(current.choiceIds);
       return;
     }
 
@@ -117,11 +128,11 @@ export default function SurveyVoting({ id }: { id: string }) {
       const pending = current ?? { token: crypto.randomUUID() };
       ballot.current = pending;
       saveBallot(ballotKey, pending);
-      const result = await sendVote(id, selected, pending.token);
-      const confirmed = { ...pending, choiceId: result.choice_id };
+      const result = await sendVote(id, answers, pending.token);
+      const confirmed = { ...pending, choiceIds: result.choice_ids };
       ballot.current = confirmed;
       saveBallot(ballotKey, confirmed);
-      setVotedFor(result.choice_id);
+      setVotedFor(result.choice_ids);
       setRefresh((value) => value + 1);
     } catch {
       setVoteError("Your vote couldn’t be confirmed. Try again.");
@@ -149,72 +160,90 @@ export default function SurveyVoting({ id }: { id: string }) {
     );
   }
 
-  const choices = survey.choices;
-  const total = choices.reduce((sum, choice) => sum + Math.max(0, choice.votes), 0);
-  const canVote = choices.some((choice) => choice.id === selected);
-  const confirmedChoice = choices.find((choice) => choice.id === votedFor);
+  // A lone question usually doubles as the title, so don't show it twice.
+  const showQuestionText = questions.length > 1 || questions[0]?.question_text !== survey.title;
+  const totals = questions.map((question) =>
+    question.choices.reduce((sum, choice) => sum + Math.max(0, choice.votes), 0));
 
   return (
     <>
       <div className="vote-heading">
-        <h1 className="page-title">{survey.question_text}</h1>
+        <h1 className="page-title">{survey.title}</h1>
         <ShareSurvey id={survey.id} />
       </div>
       <div className="composer vote-layout">
         <section className="editor" aria-labelledby="vote-title">
           <h2 className="vote-section-title" id="vote-title">Cast your vote</h2>
           {votedFor !== null ? (
-            <p role="status" className="notice notice-success">
-              Vote counted.{confirmedChoice && <> You picked <strong>{confirmedChoice.choice_text}</strong>.</>}
-            </p>
-          ) : choices.length === 0 ? (
+            <div role="status" className="notice notice-success">
+              <p>{votedFor.length > 1 ? "Votes counted." : "Vote counted."} You picked:</p>
+              <ul>
+                {questions.flatMap((question) => question.choices
+                  .filter((choice) => votedFor.includes(choice.id))
+                  .map((choice) => (
+                    <li key={choice.id}>
+                      {showQuestionText && <>{question.question_text} </>}<strong>{choice.choice_text}</strong>
+                    </li>
+                  )))}
+              </ul>
+            </div>
+          ) : answerable.length === 0 ? (
             <p className="meta">This survey has no answer options yet.</p>
           ) : (
             <form onSubmit={submit}>
-              <fieldset className="preview-answers" disabled={sending}>
-                <legend className="sr-only">Pick an answer</legend>
-                {choices.map((choice) => (
-                  <label className="preview-option" key={choice.id}>
-                    <input type="radio" name="vote-choice" checked={selected === choice.id}
-                      onChange={() => { setSelected(choice.id); setVoteError(""); }} />
-                    <span>{choice.choice_text}</span>
-                  </label>
-                ))}
-              </fieldset>
+              {answerable.map((question) => (
+                <fieldset className="question-block" key={question.id} disabled={sending}>
+                  <legend className={showQuestionText ? "vote-question" : "sr-only"}>{question.question_text}</legend>
+                  <div className="preview-answers">
+                    {question.choices.map((choice) => (
+                      <label className="preview-option" key={choice.id}>
+                        <input type="radio" name={`vote-choice-${question.id}`} checked={selected[question.id] === choice.id}
+                          onChange={() => { setSelected({ ...selected, [question.id]: choice.id }); setVoteError(""); }} />
+                        <span>{choice.choice_text}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              ))}
               {voteError && <p className="notice notice-error" role="alert">{voteError}</p>}
               <div className="editor-footer">
                 <button type="submit" className="button button-primary" disabled={!canVote || sending}>
                   {sending ? "Submitting…" : "Submit vote"}
                 </button>
-                <p className="meta">One vote per browser.</p>
+                <p className="meta">
+                  {answerable.length > 1 && `${answers.length} of ${answerable.length} answered. `}One vote per browser.
+                </p>
               </div>
             </form>
           )}
         </section>
         <section className="preview" aria-labelledby="results-title">
-          <div className="results-header">
-            <h2 className="vote-section-title" id="results-title">Live results</h2>
-            <p className="meta">{total} {total === 1 ? "vote" : "votes"}</p>
-          </div>
+          <h2 className="vote-section-title" id="results-title">Live results</h2>
           {problem === "offline" && <p className="meta results-note">Reconnecting. Showing the last results.</p>}
-          <ul className="result-rows">
-            {choices.map((choice) => {
-              const votes = Math.max(0, choice.votes);
-              const percentage = total ? Math.round(votes / total * 100) : 0;
-              return (
-                <li key={choice.id} className="result-row">
-                  <div className="result-label">
-                    <span>{choice.choice_text}</span>
-                    <span className="meta">{votes} · {percentage}%</span>
-                  </div>
-                  <div className="result-track" aria-hidden="true">
-                    <span style={{ width: `${percentage}%` }} />
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-          {choices.length === 0 && <p className="meta">Results appear when people vote.</p>}
+          {questions.map((question, index) => (
+            <div className="question-block" key={question.id}>
+              {showQuestionText && <h3 className="vote-question">{question.question_text}</h3>}
+              <p className="meta results-note">{totals[index]} {totals[index] === 1 ? "vote" : "votes"}</p>
+              <ul className="result-rows">
+                {question.choices.map((choice) => {
+                  const votes = Math.max(0, choice.votes);
+                  const percentage = totals[index] ? Math.round(votes / totals[index] * 100) : 0;
+                  return (
+                    <li key={choice.id} className="result-row">
+                      <div className="result-label">
+                        <span>{choice.choice_text}</span>
+                        <span className="meta">{votes} · {percentage}%</span>
+                      </div>
+                      <div className="result-track" aria-hidden="true">
+                        <span style={{ width: `${percentage}%` }} />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+          {answerable.length === 0 && <p className="meta">Results appear when people vote.</p>}
         </section>
       </div>
     </>

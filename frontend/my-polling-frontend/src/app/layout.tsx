@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     default: appName,
     template: `%s | ${appName}`,
   },
-  description: 'Create a survey and browse published questions.',
+  description: 'Create a survey and browse published surveys.',
 }
 
 export default function RootLayout({

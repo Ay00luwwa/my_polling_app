@@ -4,16 +4,25 @@ const apiBase = (process.env.NEXT_PUBLIC_SURVEY_API_URL?.trim() ||
 export const maxAnswerLength = 200;
 export const minOptions = 2;
 export const maxOptions = 5;
+export const maxQuestions = 10;
 
 export type Survey = {
   id: number;
-  question_text: string;
+  title: string;
   pub_date: string;
 };
 
-export type SurveyResults = Survey & {
+export type SurveySummary = Survey & { question_count: number };
+
+export type QuestionDraft = { question_text: string; options: string[] };
+
+export type QuestionResults = {
+  id: number;
+  question_text: string;
   choices: { id: number; choice_text: string; votes: number }[];
 };
+
+export type SurveyResults = Survey & { questions: QuestionResults[] };
 
 export class SurveyApiError extends Error {
   constructor(public readonly status: number) {
@@ -36,32 +45,32 @@ async function request(path: string, init?: RequestInit) {
   return response;
 }
 
-export async function createSurvey(question: string, options: string[]): Promise<Survey> {
-  const response = await request("questions/create-survey/", {
+export async function createSurvey(title: string, questions: QuestionDraft[]): Promise<Survey> {
+  const response = await request("surveys/", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question_text: question, options }),
+    body: JSON.stringify({ title, questions }),
   });
   return response.json();
 }
 
-export async function listSurveys(): Promise<Survey[]> {
-  const response = await request("questions/");
+export async function listSurveys(): Promise<SurveySummary[]> {
+  const response = await request("surveys/");
   const data: unknown = await response.json();
   if (!Array.isArray(data)) throw new Error("Expected a survey list");
   return data;
 }
 
 export async function getSurveyResults(id: string, signal?: AbortSignal): Promise<SurveyResults> {
-  const response = await request(`questions/${id}/results/`, { signal });
+  const response = await request(`surveys/${id}/`, { signal });
   return response.json();
 }
 
-export async function sendVote(id: string, choiceId: number, voterToken: string): Promise<{ choice_id: number }> {
-  const response = await request(`questions/${id}/vote/`, {
+export async function sendVote(id: string, choiceIds: number[], voterToken: string): Promise<{ choice_ids: number[] }> {
+  const response = await request(`surveys/${id}/vote/`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ choice_id: choiceId, voter_token: voterToken }),
+    body: JSON.stringify({ choice_ids: choiceIds, voter_token: voterToken }),
   });
   return response.json();
 }

@@ -2,9 +2,17 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TransactionTestCase
 from rest_framework.test import APITestCase
 
-from .models import Ballot, Choice, Question
+from .models import Ballot, Choice, Question, Survey
+
+
+def add_question(text, survey=None):
+    survey = survey or Survey.objects.create(title=text)
+    return Question.objects.create(survey=survey, question_text=text)
 
 
 class SurveyCreationTests(APITestCase):
@@ -65,7 +73,7 @@ class SurveyCreationTests(APITestCase):
         self.assertTrue(Question.objects.filter(pk=response.data['id']).exists())
 
     def test_anonymous_visitors_cannot_delete_surveys_or_change_votes(self):
-        question = Question.objects.create(question_text='Pick one')
+        question = add_question('Pick one')
         choice = Choice.objects.create(question=question, choice_text='One')
 
         response = self.client.delete(f'/api/questions/{question.pk}/')
@@ -80,7 +88,7 @@ class SurveyCreationTests(APITestCase):
 
 class SurveyVotingTests(APITestCase):
     def setUp(self):
-        self.question = Question.objects.create(question_text='Pick a day')
+        self.question = add_question('Pick a day')
         self.first = Choice.objects.create(question=self.question, choice_text='Tuesday', votes=3)
         self.second = Choice.objects.create(question=self.question, choice_text='Wednesday')
         self.token = str(uuid4())
@@ -117,7 +125,7 @@ class SurveyVotingTests(APITestCase):
         self.assertEqual(self.second.votes, 0)
 
     def test_refuses_an_option_belonging_to_another_survey(self):
-        other = Question.objects.create(question_text='Pick another day')
+        other = add_question('Pick another day')
         unrelated = Choice.objects.create(question=other, choice_text='Friday')
         self.assertEqual(self.vote(unrelated).status_code, 404)
         self.assertFalse(Ballot.objects.exists())
@@ -125,3 +133,109 @@ class SurveyVotingTests(APITestCase):
     def test_refuses_invalid_browser_token(self):
         self.assertEqual(self.vote(self.first, 'invalid').status_code, 400)
         self.assertFalse(Ballot.objects.exists())
+
+
+class MultiQuestionSurveyTests(APITestCase):
+    def payload(self, count=2, **extra):
+        return {
+            'questions': [
+                {'question_text': f'Question {number}', 'options': ['Yes', 'No']}
+                for number in range(count)
+            ],
+            **extra,
+        }
+
+    def publish(self, **kwargs):
+        return self.client.post('/api/surveys/', self.payload(**kwargs), format='json')
+
+    def test_publishes_lists_and_returns_questions_in_order(self):
+        response = self.publish(count=3, title=' Team lunch ')
+        self.assertEqual(response.status_code, 201)
+        listed = self.client.get('/api/surveys/').data
+        self.assertEqual([(s['title'], s['question_count']) for s in listed], [('Team lunch', 3)])
+
+        response = self.client.get(f"/api/surveys/{response.data['id']}/")
+        self.assertEqual(response.headers['Cache-Control'], 'no-store')
+        self.assertEqual(
+            [question['question_text'] for question in response.data['questions']],
+            ['Question 0', 'Question 1', 'Question 2'],
+        )
+        self.assertEqual(
+            [choice['choice_text'] for choice in response.data['questions'][2]['choices']], ['Yes', 'No']
+        )
+
+    def test_blank_title_uses_first_question(self):
+        self.assertEqual(self.publish(title=' ').data['title'], 'Question 0')
+        self.assertEqual(self.publish().data['title'], 'Question 0')
+
+    def test_invalid_surveys_leave_the_database_unchanged(self):
+        bad_second = self.payload()
+        bad_second['questions'][1]['options'] = ['Same', 'same']
+        for payload in (self.payload(count=0), self.payload(count=11), bad_second, {'title': 'Empty'}):
+            with self.subTest(payload=payload):
+                self.assertEqual(self.client.post('/api/surveys/', payload, format='json').status_code, 400)
+        self.assertFalse(Survey.objects.exists())
+        self.assertFalse(Question.objects.exists())
+
+    def test_votes_once_on_every_question(self):
+        url = f"/api/surveys/{self.publish().data['id']}/"
+        first, second = [q['choices'] for q in self.client.get(url).data['questions']]
+        token = str(uuid4())
+        response = self.client.post(
+            url + 'vote/', {'choice_ids': [second[1]['id'], first[0]['id']], 'voter_token': token}, format='json'
+        )
+        self.assertEqual(response.status_code, 201)
+        response = self.client.post(
+            url + 'vote/', {'choice_ids': [first[1]['id'], second[0]['id']], 'voter_token': token}, format='json'
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['choice_ids'], [first[0]['id'], second[1]['id']])
+        self.assertEqual(
+            [[c['votes'] for c in q['choices']] for q in self.client.get(url).data['questions']],
+            [[1, 0], [0, 1]],
+        )
+
+    def test_refuses_incomplete_duplicate_or_foreign_answers(self):
+        url = f"/api/surveys/{self.publish().data['id']}/"
+        other = self.client.get(f"/api/surveys/{self.publish().data['id']}/").data['questions']
+        first, second = [[c['id'] for c in q['choices']] for q in self.client.get(url).data['questions']]
+        foreign = other[0]['choices'][0]['id']
+        for choice_ids in (
+            [], [first[0]], first, [first[0], first[0]], [first[0], foreign],
+            [first[0], second[0], second[1]], [first[0], second[0], foreign],
+        ):
+            with self.subTest(choice_ids=choice_ids):
+                response = self.client.post(
+                    url + 'vote/', {'choice_ids': choice_ids, 'voter_token': str(uuid4())}, format='json'
+                )
+                self.assertEqual(response.status_code, 400)
+        self.assertFalse(Ballot.objects.exists())
+        self.assertFalse(Choice.objects.filter(votes__gt=0).exists())
+
+    def test_only_staff_can_delete_surveys(self):
+        url = f"/api/surveys/{self.publish().data['id']}/"
+        self.assertEqual(self.client.delete(url).status_code, 403)
+        self.client.force_authenticate(get_user_model().objects.create_user(username='staff', is_staff=True))
+        self.assertEqual(self.client.delete(url).status_code, 204)
+        self.assertFalse(Question.objects.exists())
+
+
+class SurveyMigrationTests(TransactionTestCase):
+    def test_existing_questions_become_surveys_with_the_same_id(self):
+        executor = MigrationExecutor(connection)
+        latest = executor.loader.graph.leaf_nodes('polls')
+        self.addCleanup(lambda: MigrationExecutor(connection).migrate(latest))
+        executor.migrate([('polls', '0003_ballot')])
+        old_apps = executor.loader.project_state([('polls', '0003_ballot')]).apps
+        OldQuestion = old_apps.get_model('polls', 'Question')
+        old = OldQuestion.objects.create(id=41, question_text='Existing survey')
+        choice = old_apps.get_model('polls', 'Choice').objects.create(question=old, choice_text='Yes', votes=7)
+
+        MigrationExecutor(connection).migrate(latest)
+
+        survey = Survey.objects.get(pk=41)
+        self.assertEqual((survey.title, survey.pub_date), ('Existing survey', old.pub_date))
+        self.assertEqual(Question.objects.get(pk=41).survey_id, 41)
+        self.assertEqual(Choice.objects.get(pk=choice.pk).votes, 7)
+        # New surveys must not collide with the copied ids.
+        self.assertGreater(Survey.objects.create(title='New').pk, 41)

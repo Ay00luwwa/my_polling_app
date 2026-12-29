@@ -134,6 +134,10 @@ button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
 }
 
 .editor-fields { min-width: 0; display: grid; gap: 1.55rem; }
+.question-card { min-width: 0; display: grid; gap: 1.1rem; padding-top: 1.35rem; border-top: 1px solid var(--line); }
+.question-heading { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; min-height: 2.55rem; }
+.question-heading h2 { font: 400 1.4rem/1.2 var(--serif); }
+.title-input { margin-top: 0.45rem; }
 .field-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
 .field-title { font-size: 0.97rem; font-weight: 700; }
 .meta { color: var(--muted); font-size: 0.85rem; }
@@ -245,6 +249,10 @@ button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
   white-space: pre-line;
 }
 
+.preview-title { margin-bottom: 1.1rem; overflow-wrap: anywhere; color: var(--forest); font-weight: 700; }
+.question-block + .question-block { margin-top: 1.6rem; padding-top: 1.4rem; border-top: 1px solid var(--line); }
+.preview .question-block + .question-block { border-color: #c6d2bf; }
+.vote-question { margin-bottom: 0.75rem; overflow-wrap: anywhere; font: 400 1.3rem/1.25 var(--serif); }
 .preview-answers { display: grid; gap: 0.45rem; min-width: 0; }
 
 .preview-option {
@@ -284,7 +292,7 @@ button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
 }
 
 .survey-row h2 { overflow-wrap: anywhere; font: 400 1.3rem/1.25 var(--serif); }
-.survey-row time { flex: none; }
+.survey-row .meta { flex: none; }
 .survey-link:hover { text-decoration: underline; text-underline-offset: 0.18em; }
 .publish-links { display: flex; flex-wrap: wrap; gap: 0.65rem 1rem; align-items: center; margin-top: 0.45rem; }
 .share-survey { display: flex; flex-wrap: wrap; align-items: center; gap: 0.55rem; max-width: 100%; }
@@ -307,7 +315,7 @@ button, a, input, textarea, select { -webkit-tap-highlight-color: transparent; }
 
 .vote-section-title { margin-bottom: 0.75rem; font-size: 1.05rem; font-weight: 700; }
 .vote-error-page { max-width: 40rem; }
-.results-header, .result-label { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; }
+.result-label { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; }
 .results-note { margin-bottom: 0.8rem; }
 .result-rows { display: grid; gap: 0.85rem; }
 .result-label > span:first-child { overflow-wrap: anywhere; }
