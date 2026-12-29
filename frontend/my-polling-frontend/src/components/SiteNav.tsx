@@ -10,6 +10,7 @@ export default function SiteNav() {
   return (
     <nav aria-label="Main navigation" className="site-nav">
       <Link href="/" aria-current={path === "/" ? "page" : undefined}>Create</Link>
+      <Link href="/drafts" aria-current={path === "/drafts" ? "page" : undefined}>Drafts</Link>
       <Link href="/questions" aria-current={browseCurrent}>Browse</Link>
     </nav>
   );

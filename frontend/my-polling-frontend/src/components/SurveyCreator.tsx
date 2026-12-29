@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { draftKey, parseSavedDraft } from "../lib/drafts";
+import { draftKey, draftPath, migrateLegacyDraft, parseSavedDraft } from "../lib/drafts";
 import {
   createSurvey, maxAnswerLength, maxOptions, maxQuestions, minOptions, rateLimitMessage, surveyPath, type Survey,
 } from "../lib/surveys";
@@ -19,19 +19,19 @@ const firstQuestion: Question = {
   previewAnswer: null,
 };
 
-function serializeDraft(title: string, questions: Question[]) {
-  return JSON.stringify({
+function getDraftContents(title: string, questions: Question[]) {
+  return {
     title,
     questions: questions.map((question) => ({
       question_text: question.text,
       options: question.options.map((option) => option.text),
     })),
-  });
+  };
 }
 
-const blankDraft = serializeDraft("", [firstQuestion]);
+const blankDraft = JSON.stringify(getDraftContents("", [firstQuestion]));
 
-export default function SurveyCreator() {
+export default function SurveyCreator({ requestedDraftId }: { requestedDraftId?: string }) {
   const [title, setTitle] = useState("");
   const [questions, setQuestions] = useState([firstQuestion]);
   const [saving, setSaving] = useState(false);
@@ -39,6 +39,7 @@ export default function SurveyCreator() {
   const [created, setCreated] = useState<Survey | null>(null);
   const [draftReady, setDraftReady] = useState(false);
   const [draftStatus, setDraftStatus] = useState<"saved" | "restored" | "unavailable" | null>(null);
+  const draftId = useRef(requestedDraftId ?? null);
   const storedDraft = useRef<string | null>(null);
   const focusTarget = useRef<string | null>(null);
   const nextId = useRef(3);
@@ -63,7 +64,7 @@ export default function SurveyCreator() {
   useEffect(() => {
     function syncDraft() {
       try {
-        const raw = localStorage.getItem(draftKey);
+        const raw = draftId.current ? localStorage.getItem(draftKey(draftId.current)) : null;
         if (raw !== storedDraft.current) restoreDraft(raw);
       } catch {
         setDraftStatus("unavailable");
@@ -71,9 +72,19 @@ export default function SurveyCreator() {
     }
 
     function onStorage(event: StorageEvent) {
-      if (event.key === draftKey && !submitting.current) syncDraft();
+      if (draftId.current && (event.key === null || event.key === draftKey(draftId.current)) &&
+        !submitting.current) syncDraft();
     }
 
+    try {
+      const migratedId = migrateLegacyDraft();
+      if (!draftId.current && migratedId) {
+        draftId.current = migratedId;
+        window.history.replaceState(null, "", draftPath(migratedId));
+      }
+    } catch {
+      setDraftStatus("unavailable");
+    }
     syncDraft();
     setDraftReady(true);
     window.addEventListener("storage", onStorage);
@@ -91,14 +102,20 @@ export default function SurveyCreator() {
     setQuestions(nextQuestions);
     setCreated(null);
     setError("");
-    const raw = serializeDraft(nextTitle, nextQuestions);
+    const contents = getDraftContents(nextTitle, nextQuestions);
     try {
-      if (raw === blankDraft) {
-        localStorage.removeItem(draftKey);
+      if (JSON.stringify(contents) === blankDraft) {
+        if (draftId.current) localStorage.removeItem(draftKey(draftId.current));
         storedDraft.current = null;
         setDraftStatus(null);
       } else {
-        localStorage.setItem(draftKey, raw);
+        const id = draftId.current ?? crypto.randomUUID();
+        const raw = JSON.stringify({ ...contents, updatedAt: Date.now() });
+        localStorage.setItem(draftKey(id), raw);
+        if (!draftId.current) {
+          draftId.current = id;
+          window.history.replaceState(null, "", draftPath(id));
+        }
         storedDraft.current = raw;
         setDraftStatus("saved");
       }
@@ -169,14 +186,20 @@ export default function SurveyCreator() {
 
     submitting.current = true;
     const submittedDraft = storedDraft.current;
+    const submittedId = draftId.current;
     setSaving(true);
     setError("");
     try {
       const survey = await createSurvey(title.trim(), drafts);
       try {
-        const latest = localStorage.getItem(draftKey);
+        const key = submittedId ? draftKey(submittedId) : null;
+        const latest = key ? localStorage.getItem(key) : null;
         if (latest === submittedDraft) {
-          localStorage.removeItem(draftKey);
+          if (key) {
+            localStorage.removeItem(key);
+            draftId.current = null;
+            window.history.replaceState(null, "", "/");
+          }
           restoreDraft(null);
         } else {
           restoreDraft(latest);
